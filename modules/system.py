@@ -14,6 +14,7 @@ import io # for suppressing output on watchdog
 # homebrew 'modules'
 from modules.settings import *
 from modules.log import logger, getPrettyTime, CustomFormatter
+from modules.delivery import DeliveryTracker
 
 # Global Variables
 trap_list = ("cmd","cmd?","bannode",) # base commands
@@ -941,6 +942,44 @@ def messageChunker(message):
     except Exception as e:
         logger.warning(f"System: Exception during message chunking: {e} (message length: {len(message)})")
         
+# MeshForge 2026-12-24: what became of each message we sent (modules/delivery.py)
+deliveries = DeliveryTracker()
+
+def log_delivery(result):
+    # One line per change; the state is the word in capitals.
+    if result is None:
+        return
+    to = "channel" if result.dest is None else f"DM to !{result.dest:08x}"
+    line = f"Delivery {result.state.upper()}: {to} reqId {result.packet_id} ({result.why})"
+    if result.state == "failed":
+        logger.warning(line)
+    else:
+        logger.info(line)
+
+def track_delivery(packet, dest, want_ack):
+    # Without want_ack the radio is asked for nothing, so nothing is claimed.
+    if want_ack:
+        try:
+            log_delivery(deliveries.sent(getattr(packet, 'id', None), dest))
+        except Exception as e:  # bookkeeping must never cost a reply its next part
+            logger.warning(f"Delivery log error: {e}")
+
+def hear_delivery(packet):
+    # Every bot built on this file calls this first for each packet it receives.
+    try:
+        decoded = packet.get('decoded')
+        if isinstance(decoded, dict) and decoded.get('portnum') == 'ROUTING_APP':
+            log_delivery(deliveries.heard(packet))
+    except Exception as e:
+        logger.warning(f"Delivery log error: {e}")
+
+def log_overdue_deliveries():
+    try:
+        for result in deliveries.overdue():
+            log_delivery(result)
+    except Exception as e:
+        logger.warning(f"Delivery log error: {e}")
+
 def send_message(message, ch, nodeid=0, nodeInt=1, bypassChuncking=False, reply_id=None):
     # Send a message to a channel or DM
     interface = globals()[f'interface{nodeInt}']
@@ -999,12 +1038,12 @@ def send_message(message, ch, nodeid=0, nodeInt=1, bypassChuncking=False, reply_
                 if nodeid == 0:
                     # Send to channel
                     logger.info(f"Device:{nodeInt} Channel:{ch} " + CustomFormatter.red + f"{ack_text}Chunker{chunkOf} SendingChannel: " + CustomFormatter.white + m.replace('\n', ' '))
-                    _send_with_reply(text=m, channelIndex=ch, wantAck=wantAck)
+                    track_delivery(_send_with_reply(text=m, channelIndex=ch, wantAck=wantAck), None, wantAck)
                 else:
                     # Send to DM
                     logger.info(f"Device:{nodeInt} " + CustomFormatter.red + f"{ack_text}Chunker{chunkOf} Sending DM: " + CustomFormatter.white + m.replace('\n', ' ') + CustomFormatter.purple +\
                                  " To: " + CustomFormatter.white + f"{get_name_from_number(nodeid, 'long', nodeInt)}")
-                    _send_with_reply(text=m, channelIndex=ch, destinationId=nodeid, wantAck=wantAck)
+                    track_delivery(_send_with_reply(text=m, channelIndex=ch, destinationId=nodeid, wantAck=wantAck), nodeid, wantAck)
 
                 # Throttle the message sending to prevent spamming the device.
                 # Same enumerate fix: duplicate chunk text used to make this
@@ -1022,12 +1061,12 @@ def send_message(message, ch, nodeid=0, nodeInt=1, bypassChuncking=False, reply_
             if nodeid == 0:
                 # Send to channel
                 logger.info(f"Device:{nodeInt} Channel:{ch} " + CustomFormatter.red + f"{ack_text}SendingChannel: " + CustomFormatter.white + message.replace('\n', ' '))
-                _send_with_reply(text=message, channelIndex=ch, wantAck=wantAck)
+                track_delivery(_send_with_reply(text=message, channelIndex=ch, wantAck=wantAck), None, wantAck)
             else:
                 # Send to DM
                 logger.info(f"Device:{nodeInt} " + CustomFormatter.red + f"{ack_text}Sending DM: " + CustomFormatter.white + message.replace('\n', ' ') + CustomFormatter.purple +\
                              " To: " + CustomFormatter.white + f"{get_name_from_number(nodeid, 'long', nodeInt)}")
-                _send_with_reply(text=message, channelIndex=ch, destinationId=nodeid, wantAck=wantAck)
+                track_delivery(_send_with_reply(text=message, channelIndex=ch, destinationId=nodeid, wantAck=wantAck), nodeid, wantAck)
             # Throttle the message sending to prevent spamming the device
             time.sleep(responseDelay)
         return True
@@ -1047,12 +1086,13 @@ def send_raw_bytes(nodeid, raw_bytes, nodeInt=1, channel=0, portnum=256, want_ac
         }
         if reply_id is not None:
             try:
-                interface.sendData(raw_bytes, replyId=reply_id, **send_kwargs)
+                sent = interface.sendData(raw_bytes, replyId=reply_id, **send_kwargs)
             except TypeError:
                 logger.debug("System: replyId/replyID unsupported for sendData; sending without threaded reply")
-                interface.sendData(raw_bytes, **send_kwargs)
+                sent = interface.sendData(raw_bytes, **send_kwargs)
         else:
-            interface.sendData(raw_bytes, **send_kwargs)
+            sent = interface.sendData(raw_bytes, **send_kwargs)
+        track_delivery(sent, nodeid, want_ack)
         # Throttle the message sending to prevent spamming the device
         logger.debug(f"System: Sent raw bytes to {nodeid} on portnum {portnum} via Device{nodeInt}")
         time.sleep(responseDelay)
@@ -2553,6 +2593,8 @@ async def watchdog():
     while True:
         await asyncio.sleep(20)
         now = datetime.now()
+
+        log_overdue_deliveries()
 
                     
         if now.minute % 20 == 0 and now.minute != wd_last_logged_minute:

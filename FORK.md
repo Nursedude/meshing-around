@@ -29,7 +29,7 @@ reconciled here into one:
 | Edit | Origin | What it does |
 |---|---|---|
 | ~~`_meshforge_reply_is_dup()`~~ | `.32` | **REMOVED 2026-10-17.** Dual-bridge reply dedup; lehua logs 09-15→10-17: 430 commands, 0 `[chN:]` second copies, its one firing dropped a person's retry. See `tests/test_no_reply_dedup.py`. |
-| Delivery ACK/NAK logging | `.32` | Logs `ROUTING_APP` outcome for the bot's own `wantAck` replies. Observability only. |
+| Delivery truth (`modules/delivery.py`) | `.32`, corrected 2026-12-24 | Logs what became of each `wantAck` message: RELAYED, DELIVERED, FAILED or UNCONFIRMED. It used to say "delivered" for our own radio's implicit ack (lehua, 7 days: 216 of 219 lines). Observability only. |
 | Bridge routing-tag stripping | `.32` | Strips leading `[RNS:..]`/`[Mesh:..]`/`[chN:..]` so bridged commands parse. **The bridge breaks without it.** |
 | `ignoreDMs` | VolcanoAI | Config-overridable; ignore direct messages when set. |
 | `antiSpam` config-overridable | VolcanoAI | **Supersedes** `.32`'s hardcoded `antiSpam=False`. Default stays `True`; set `antiSpam = False` in `config.ini`. |

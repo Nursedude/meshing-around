@@ -67,6 +67,7 @@ def _run(chunks, *, nodeid=0, record_sleeps=None):
         "responseDelay": 0,
         "splitDelay": 0,
         "wantAck": False,
+        "track_delivery": lambda *a: None,
         "messageChunker": lambda _m: list(chunks),
         "get_name_from_number": lambda *a, **k: "test-node",
         "time": type("t", (), {"sleep": staticmethod(

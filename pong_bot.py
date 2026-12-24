@@ -246,6 +246,8 @@ def onReceive(packet, interface):
     global seenNodes
     # Priocess the incoming packet, handles the responses to the packet with auto_response()
     # Sends the packet to the correct handler for processing
+    hear_delivery(packet)  # what became of our own messages (modules/delivery.py)
+
 
     # extract interface details from inbound packet
     rxType = type(interface).__name__

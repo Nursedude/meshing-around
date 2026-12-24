@@ -87,7 +87,8 @@ def load_function(relative_path, func_name, namespace):
     func = next(
         node
         for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == func_name
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == func_name
     )
     module = ast.Module(body=[func], type_ignores=[])
     exec(compile(module, str(relative_path), "exec"), namespace)

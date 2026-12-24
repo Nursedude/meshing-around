@@ -2054,27 +2054,11 @@ def onReceive(packet, interface):
     if not isinstance(decoded, dict):
         decoded = {}
 
-    # MeshForge 2026-06-19: surface delivery ACK/NAK for our own replies. The
-    # bot sends with wantAck=True but never logged the result — ROUTING_APP
-    # (the firmware's ack/nak) was ignored here, so undelivered replies were
-    # invisible ("Sending" was logged, delivery was not). Log the outcome only;
-    # do NOT early-return — existing packet flow is unchanged (these packets
-    # already fell through to no handler). errorReason 'NONE'/empty == delivered.
-    if decoded.get('portnum') == 'ROUTING_APP':
-        try:
-            _routing = decoded.get('routing')
-            _err = (_routing.get('errorReason', 'NONE')
-                    if isinstance(_routing, dict) else (_routing or 'NONE'))
-            _rid = (decoded.get('requestId') or decoded.get('request_id')
-                    or packet.get('id'))
-            _frm = packet.get('fromId') or packet.get('from')
-            if _err in ('NONE', None, 0, '0', ''):
-                logger.info(f"Delivery ACK: reply delivered (from {_frm} reqId {_rid})")
-            else:
-                logger.warning(f"Delivery FAILED: reply NOT delivered "
-                               f"(from {_frm} reqId {_rid} reason {_err})")
-        except Exception as _e:
-            logger.warning(f"Delivery ACK/NAK log error: {_e}")
+    # MeshForge 2026-06-19, corrected 2026-12-24: say what became of our own
+    # messages. An error-free ROUTING_APP from our OWN radio means a neighbour
+    # repeated the message, not that anyone got it; modules/delivery.py tells
+    # them apart. Log only: do NOT early-return, the packet flow is unchanged.
+    hear_delivery(packet)
 
     # extract interface details from inbound packet
     rxType = type(interface).__name__
